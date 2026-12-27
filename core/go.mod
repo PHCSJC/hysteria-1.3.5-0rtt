@@ -1,6 +1,6 @@
 module github.com/apernet/hysteria/core
 
-go 1.20
+go 1.23
 
 require (
 	github.com/coreos/go-iptables v0.6.0
@@ -10,7 +10,7 @@ require (
 	github.com/oschwald/geoip2-golang v1.8.0
 	github.com/quic-go/quic-go v0.34.0
 	github.com/txthinking/socks5 v0.0.0-20220212043548-414499347d4a
-	golang.org/x/sys v0.7.0
+	golang.org/x/sys v0.13.0
 )
 
 require (
@@ -22,7 +22,7 @@ require (
 	github.com/patrickmn/go-cache v2.1.0+incompatible // indirect
 	github.com/quic-go/qtls-go1-19 v0.3.2 // indirect
 	github.com/quic-go/qtls-go1-20 v0.2.2 // indirect
-	github.com/stretchr/testify v1.8.1 // indirect
+	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/txthinking/runnergroup v0.0.0-20210608031112-152c7c4432bf // indirect
 	github.com/txthinking/x v0.0.0-20210326105829-476fab902fbe // indirect
 	golang.org/x/crypto v0.7.0 // indirect
