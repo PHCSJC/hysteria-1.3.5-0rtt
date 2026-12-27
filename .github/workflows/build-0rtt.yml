@@ -1,0 +1,56 @@
+name: Build Hysteria v1.3.5 0-RTT FEC
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.20.14
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: true
+          cache-dependency-path: |
+            core/go.sum
+            app/go.sum
+
+      - name: Run unit tests (with race detector)
+        run: |
+          go test -v -race ./core/cs/... ./core/pktconns/obfs/... ./core/pktconns/udp/...
+
+      - name: Build binaries
+        run: |
+          mkdir -p out
+          SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          BUILD_DATE=$(date -u '+%FT%TZ')
+          LD="-buildid= -s -w -X main.appVersion=v1.3.5-0rtt-fec -X main.appCommit=${SHORT_SHA}-0rtt-fec -X main.appDate=${BUILD_DATE}"
+
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags=gpl -ldflags "$LD" -trimpath -o out/hysteria-amd64 ./app/cmd/
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags=gpl -ldflags "$LD" -trimpath -o out/hysteria-arm64 ./app/cmd/
+          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -tags=gpl -ldflags "$LD" -trimpath -o out/hysteria-linux-arm ./app/cmd/
+
+          ls -lh out/
+          md5sum out/hysteria-* > out/md5sums.txt
+          cat out/md5sums.txt
+
+      - name: Verify amd64 binary
+        run: |
+          chmod +x out/hysteria-amd64
+          ./out/hysteria-amd64 -v
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hysteria-v1.3.5-0rtt-fec
+          path: out/
+          retention-days: 30
