@@ -56,7 +56,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.3.5-0rtt-fec
           name: v1.3.5-0rtt-fec (protocol v5)
