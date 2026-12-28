@@ -1,6 +1,6 @@
 module github.com/apernet/hysteria/app
 
-go 1.20
+go 1.26.0
 
 require (
 	github.com/LiamHaworth/go-tproxy v0.0.0-20190726054950-ef7efd7f24ed
@@ -22,6 +22,7 @@ require (
 	github.com/xjasonlyu/tun2socks/v2 v2.5.0
 	github.com/yosuke-furukawa/json5 v0.1.1
 	go.uber.org/zap v1.23.0
+	golang.org/x/sys v0.51.0
 	gvisor.dev/gvisor v0.0.0-20230401011607-0333bf067633
 )
 
@@ -77,7 +78,6 @@ require (
 	golang.org/x/exp v0.0.0-20230131160201-f062dba9d201 // indirect
 	golang.org/x/mod v0.8.0 // indirect
 	golang.org/x/net v0.8.0 // indirect
-	golang.org/x/sys v0.7.0 // indirect
 	golang.org/x/text v0.8.0 // indirect
 	golang.org/x/time v0.3.0 // indirect
 	golang.org/x/tools v0.6.0 // indirect
