@@ -1,6 +1,6 @@
 module github.com/apernet/hysteria/core
 
-go 1.20
+go 1.26.0
 
 require (
 	github.com/coreos/go-iptables v0.6.0
@@ -10,7 +10,7 @@ require (
 	github.com/oschwald/geoip2-golang v1.8.0
 	github.com/quic-go/quic-go v0.34.0
 	github.com/txthinking/socks5 v0.0.0-20220212043548-414499347d4a
-	golang.org/x/sys v0.7.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
