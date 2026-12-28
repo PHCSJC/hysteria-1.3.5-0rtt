@@ -26,7 +26,7 @@ jobs:
 
       - name: Run unit tests (with race detector)
         run: |
-          go test -v -race ./core/cs/... ./core/pktconns/obfs/... ./core/pktconns/udp/...
+          go test -v -race ./core/cs/... ./core/pktconns/obfs/... ./core/pktconns/udp/... ./core/pktconns/wzry/...
 
       - name: Build binaries
         run: |
@@ -62,7 +62,7 @@ jobs:
           name: v1.3.5-0rtt-fec (protocol v5)
           make_latest: "true"
           body: |
-            Hysteria v1.3.5 with **protocol v5** (UDP 0-RTT, systematic Cauchy RS FEC, 29B obfs overhead reservation, multi-entry defragger, XPlus/WeChat fixes).
+            Hysteria v1.3.5 with **protocol v5** (UDP 0-RTT, systematic Cauchy RS FEC, 29B obfs overhead reservation, multi-entry defragger, XPlus/WeChat fixes, asymmetric `wzry` protocol mode: 22B uplink / 14B downlink with dynamic fields).
 
             Commit: `${{ github.sha }}` (Go 1.20.14, `CGO_ENABLED=0`, `-tags=gpl`).
 

@@ -29,6 +29,7 @@ var serverPacketConnFuncFactoryMap = map[string]pktconns.ServerPacketConnFuncFac
 	"udp":          pktconns.NewServerUDPConnFunc,
 	"wechat":       pktconns.NewServerWeChatConnFunc,
 	"wechat-video": pktconns.NewServerWeChatConnFunc,
+	"wzry":         pktconns.NewServerWzryConnFunc,
 	"faketcp":      pktconns.NewServerFakeTCPConnFunc,
 }
 

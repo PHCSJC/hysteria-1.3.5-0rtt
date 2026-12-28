@@ -9,6 +9,7 @@ import (
 	"github.com/apernet/hysteria/core/pktconns/obfs"
 	"github.com/apernet/hysteria/core/pktconns/udp"
 	"github.com/apernet/hysteria/core/pktconns/wechat"
+	"github.com/apernet/hysteria/core/pktconns/wzry"
 )
 
 type (
@@ -176,6 +177,65 @@ func NewServerFakeTCPConnFunc(obfsPassword string) ServerPacketConnFunc {
 				return nil, err
 			}
 			return faketcp.NewObfsFakeTCPConn(fakeTCPListener, ob), nil
+		}
+	}
+}
+
+
+func NewClientWzryConnFunc(obfsPassword string, hopInterval time.Duration) ClientPacketConnFunc {
+	if obfsPassword == "" {
+		return func(server string) (net.PacketConn, net.Addr, error) {
+			sAddr, err := net.ResolveUDPAddr("udp", server)
+			if err != nil {
+				return nil, nil, err
+			}
+			udpConn, err := net.ListenUDP("udp", nil)
+			if err != nil {
+				return nil, nil, err
+			}
+			return wzry.NewObfsWzryUDPConn(udpConn, nil, false), sAddr, nil
+		}
+	} else {
+		return func(server string) (net.PacketConn, net.Addr, error) {
+			sAddr, err := net.ResolveUDPAddr("udp", server)
+			if err != nil {
+				return nil, nil, err
+			}
+			udpConn, err := net.ListenUDP("udp", nil)
+			if err != nil {
+				return nil, nil, err
+			}
+			ob := obfs.NewXPlusObfuscator([]byte(obfsPassword))
+			return wzry.NewObfsWzryUDPConn(udpConn, ob, false), sAddr, nil
+		}
+	}
+}
+
+func NewServerWzryConnFunc(obfsPassword string) ServerPacketConnFunc {
+	if obfsPassword == "" {
+		return func(listen string) (net.PacketConn, error) {
+			laddrU, err := net.ResolveUDPAddr("udp", listen)
+			if err != nil {
+				return nil, err
+			}
+			udpConn, err := net.ListenUDP("udp", laddrU)
+			if err != nil {
+				return nil, err
+			}
+			return wzry.NewObfsWzryUDPConn(udpConn, nil, true), nil
+		}
+	} else {
+		return func(listen string) (net.PacketConn, error) {
+			ob := obfs.NewXPlusObfuscator([]byte(obfsPassword))
+			laddrU, err := net.ResolveUDPAddr("udp", listen)
+			if err != nil {
+				return nil, err
+			}
+			udpConn, err := net.ListenUDP("udp", laddrU)
+			if err != nil {
+				return nil, err
+			}
+			return wzry.NewObfsWzryUDPConn(udpConn, ob, true), nil
 		}
 	}
 }
