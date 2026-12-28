@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -54,3 +54,21 @@ jobs:
           name: hysteria-v1.3.5-0rtt-fec
           path: out/
           retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3.5-0rtt-fec
+          name: v1.3.5-0rtt-fec (protocol v5)
+          make_latest: "true"
+          body: |
+            Hysteria v1.3.5 with **protocol v5** (UDP 0-RTT, systematic Cauchy RS FEC, 29B obfs overhead reservation, multi-entry defragger, XPlus/WeChat fixes).
+
+            Commit: `${{ github.sha }}` (Go 1.20.14, `CGO_ENABLED=0`, `-tags=gpl`).
+
+            > ⚠️ Protocol v5 is incompatible with v3/v4; both client and server must upgrade together.
+          files: |
+            out/hysteria-amd64
+            out/hysteria-arm64
+            out/hysteria-linux-arm
+            out/md5sums.txt
