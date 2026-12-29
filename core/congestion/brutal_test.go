@@ -12,12 +12,19 @@ type fakeRTTStats struct {
 	rtt time.Duration
 }
 
-func (f fakeRTTStats) MinRTT() time.Duration           { return f.rtt }
-func (f fakeRTTStats) LatestRTT() time.Duration        { return f.rtt }
-func (f fakeRTTStats) SmoothedRTT() time.Duration      { return f.rtt }
-func (f fakeRTTStats) MeanDeviation() time.Duration    { return 0 }
-func (f fakeRTTStats) PTO(bool) time.Duration          { return f.rtt * 2 }
-func (f fakeRTTStats) ExpireSmoothedMetrics()          {}
+func (f fakeRTTStats) MinRTT() time.Duration                        { return f.rtt }
+func (f fakeRTTStats) LatestRTT() time.Duration                     { return f.rtt }
+func (f fakeRTTStats) SmoothedRTT() time.Duration                   { return f.rtt }
+func (f fakeRTTStats) MeanDeviation() time.Duration                 { return 0 }
+func (f fakeRTTStats) MaxAckDelay() time.Duration                   { return 0 }
+func (f fakeRTTStats) PTO(bool) time.Duration                       { return f.rtt * 2 }
+func (f fakeRTTStats) UpdateRTT(time.Duration, time.Duration, time.Time) {}
+func (f fakeRTTStats) SetMaxAckDelay(time.Duration)                 {}
+func (f fakeRTTStats) SetInitialRTT(time.Duration)                  {}
+func (f fakeRTTStats) OnConnectionMigration()                       {}
+func (f fakeRTTStats) ExpireSmoothedMetrics()                       {}
+
+var _ congestion.RTTStatsProvider = fakeRTTStats{}
 
 func TestBrutalUpdateAckRateBounds(t *testing.T) {
 	bs := NewBrutalSender(1_000_000)
