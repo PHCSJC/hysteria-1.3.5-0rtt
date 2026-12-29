@@ -1,6 +1,7 @@
 package udp
 
 import (
+	"errors"
 	"net"
 	"os"
 	"sync"
@@ -59,6 +60,9 @@ func (c *ObfsUDPPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (c *ObfsUDPPacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
+	if len(p)+c.Overhead() > udpBufferSize {
+		return 0, errors.New("packet too large for obfs buffer")
+	}
 	c.writeMutex.Lock()
 	bn := c.obfs.Obfuscate(p, c.writeBuf)
 	_, err = c.orig.WriteTo(c.writeBuf[:bn], addr)

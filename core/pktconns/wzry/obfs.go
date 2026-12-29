@@ -2,6 +2,7 @@ package wzry
 
 import (
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"net"
 	"os"
@@ -162,6 +163,9 @@ func (c *ObfsWzryUDPPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (c *ObfsWzryUDPPacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
+	if len(p)+c.Overhead() > udpBufferSize {
+		return 0, errors.New("packet too large for obfs buffer")
+	}
 	c.writeMutex.Lock()
 	c.writeHeaderLocked()
 	var bn int

@@ -108,6 +108,7 @@ func (c *ObfsUDPHopClientPacketConn) recvRoutine(conn net.PacketConn) {
 		buf := c.bufPool.Get().([]byte)
 		n, addr, err := conn.ReadFrom(buf)
 		if err != nil {
+			c.bufPool.Put(buf)
 			return
 		}
 		select {
@@ -120,6 +121,9 @@ func (c *ObfsUDPHopClientPacketConn) recvRoutine(conn net.PacketConn) {
 }
 
 func (c *ObfsUDPHopClientPacketConn) hopRoutine() {
+	if c.hopInterval <= 0 {
+		return
+	}
 	ticker := time.NewTicker(c.hopInterval)
 	defer ticker.Stop()
 	for {

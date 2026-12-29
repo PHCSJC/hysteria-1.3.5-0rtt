@@ -84,11 +84,12 @@ func (r *UDPTProxy) ListenAndServe() error {
 			}()
 			// Start local to remote
 			go func() {
+				localBuf := make([]byte, udpBufferSize)
 				for {
 					_ = localConn.SetDeadline(time.Now().Add(r.Timeout))
-					n, err := localConn.Read(buf)
+					n, err := localConn.Read(localBuf)
 					if n > 0 {
-						err := hyConn.WriteTo(buf[:n], dstAddr.String())
+						err := hyConn.WriteTo(localBuf[:n], dstAddr.String())
 						if err != nil {
 							errChan <- err
 							return

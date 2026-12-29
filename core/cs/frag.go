@@ -6,8 +6,9 @@ import (
 )
 
 const (
-	defraggerMaxEntries = 64
-	defraggerEntryTTL   = 10 * time.Second
+	defraggerMaxEntries    = 64
+	defraggerEntryTTL      = 10 * time.Second
+	defraggerSweepInterval = 200 * time.Millisecond
 )
 
 func fragUDPMessage(m udpMessage, maxSize int) []udpMessage {
@@ -52,12 +53,21 @@ type fragKey struct {
 type fragEntry struct {
 	frags []*udpMessage
 	count uint8
+	size  int
 	at    time.Time
 }
 
 type defragger struct {
-	mu      sync.Mutex
-	entries map[fragKey]*fragEntry
+	mu        sync.Mutex
+	entries   map[fragKey]*fragEntry
+	lastSweep time.Time
+}
+
+func (d *defragger) Reset() {
+	d.mu.Lock()
+	d.entries = nil
+	d.lastSweep = time.Time{}
+	d.mu.Unlock()
 }
 
 func (d *defragger) Feed(m udpMessage) *udpMessage {
@@ -76,10 +86,13 @@ func (d *defragger) Feed(m udpMessage) *udpMessage {
 		d.entries = make(map[fragKey]*fragEntry)
 	}
 	now := time.Now()
-	for k, e := range d.entries {
-		if now.Sub(e.at) > defraggerEntryTTL {
-			delete(d.entries, k)
+	if len(d.entries) >= defraggerMaxEntries || now.Sub(d.lastSweep) >= defraggerSweepInterval {
+		for k, e := range d.entries {
+			if now.Sub(e.at) > defraggerEntryTTL {
+				delete(d.entries, k)
+			}
 		}
+		d.lastSweep = now
 	}
 
 	key := fragKey{sessionID: m.SessionID, msgID: m.MsgID}
@@ -101,6 +114,7 @@ func (d *defragger) Feed(m udpMessage) *udpMessage {
 		entry = &fragEntry{
 			frags: make([]*udpMessage, m.FragCount),
 			count: 1,
+			size:  len(m.Data),
 			at:    now,
 		}
 		entry.frags[m.FragID] = &m
@@ -114,17 +128,19 @@ func (d *defragger) Feed(m udpMessage) *udpMessage {
 	}
 	entry.frags[m.FragID] = &m
 	entry.count++
+	entry.size += len(m.Data)
 	if int(entry.count) != len(entry.frags) {
 		return nil
 	}
 
-	var data []byte
-	for _, frag := range entry.frags {
-		data = append(data, frag.Data...)
-	}
 	delete(d.entries, key)
-	if len(data) > 0xFFFF {
+	if entry.size > 0xFFFF {
 		return nil
+	}
+	data := make([]byte, entry.size)
+	off := 0
+	for _, frag := range entry.frags {
+		off += copy(data[off:], frag.Data)
 	}
 	m.DataLen = uint16(len(data))
 	m.Data = data

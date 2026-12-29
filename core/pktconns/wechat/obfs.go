@@ -2,6 +2,7 @@ package wechat
 
 import (
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"net"
 	"os"
@@ -74,6 +75,9 @@ func (c *ObfsWeChatUDPPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (c *ObfsWeChatUDPPacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
+	if len(p)+c.Overhead() > udpBufferSize {
+		return 0, errors.New("packet too large for obfs buffer")
+	}
 	c.writeMutex.Lock()
 	c.writeBuf[0] = 0xa1
 	c.writeBuf[1] = 0x08

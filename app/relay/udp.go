@@ -73,26 +73,48 @@ func (r *UDPRelay) ListenAndServe() error {
 				_ = entry.HyConn.WriteTo(buf[:n], r.Remote)
 			} else {
 				// New
+				addrKey := rAddr.String()
 				r.ConnFunc(rAddr)
 				hyConn, err := r.HyClient.DialUDP()
 				if err != nil {
 					r.ErrorFunc(rAddr, err)
 				} else {
-					// Add it to the map
+					// Double-check under lock so concurrent packets from the same
+					// source cannot overwrite and leak a live session.
 					entry := &connEntry{HyConn: hyConn}
 					entry.Deadline.Store(time.Now().Add(r.Timeout))
 					connMapMutex.Lock()
-					connMap[rAddr.String()] = entry
+					if existing := connMap[addrKey]; existing != nil {
+						existing.Deadline.Store(time.Now().Add(r.Timeout))
+						connMapMutex.Unlock()
+						_ = hyConn.Close()
+						_ = existing.HyConn.WriteTo(buf[:n], r.Remote)
+						continue
+					}
+					connMap[addrKey] = entry
 					connMapMutex.Unlock()
+					doneCh := make(chan struct{})
 					// Start remote to local
 					go func() {
+						var readErr error
 						for {
 							bs, _, err := hyConn.ReadFrom()
 							if err != nil {
+								readErr = err
 								break
 							}
 							entry.Deadline.Store(time.Now().Add(r.Timeout))
 							_, _ = conn.WriteToUDP(bs, rAddr)
+						}
+						connMapMutex.Lock()
+						if connMap[addrKey] == entry {
+							delete(connMap, addrKey)
+						}
+						connMapMutex.Unlock()
+						_ = hyConn.Close()
+						close(doneCh)
+						if readErr != nil {
+							r.ErrorFunc(rAddr, readErr)
 						}
 					}()
 					// Timeout cleanup routine
@@ -100,15 +122,25 @@ func (r *UDPRelay) ListenAndServe() error {
 						for {
 							ttl := entry.Deadline.Load().(time.Time).Sub(time.Now())
 							if ttl <= 0 {
-								// Time to die
+								removed := false
 								connMapMutex.Lock()
-								_ = hyConn.Close()
-								delete(connMap, rAddr.String())
+								if connMap[addrKey] == entry {
+									delete(connMap, addrKey)
+									removed = true
+								}
 								connMapMutex.Unlock()
-								r.ErrorFunc(rAddr, ErrTimeout)
+								if removed {
+									_ = hyConn.Close()
+									r.ErrorFunc(rAddr, ErrTimeout)
+								}
 								return
-							} else {
-								time.Sleep(ttl)
+							}
+							timer := time.NewTimer(ttl)
+							select {
+							case <-doneCh:
+								timer.Stop()
+								return
+							case <-timer.C:
 							}
 						}
 					}()

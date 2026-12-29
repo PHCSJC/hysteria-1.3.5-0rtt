@@ -92,9 +92,11 @@ func (c *Client) connect() error {
 	}
 	if c.quicConn != nil {
 		_ = c.quicConn.CloseWithError(0, "")
+		c.quicConn = nil
 	}
 	if c.pktConn != nil {
 		_ = c.pktConn.Close()
+		c.pktConn = nil
 	}
 	// New connection
 	pktConn, sAddr, err := c.pktConnFunc(c.serverAddr)
@@ -130,6 +132,7 @@ func (c *Client) connect() error {
 	// All good
 	fecEnc := newFECEncoder(quicConn.SendMessage)
 	fecDec := &fecDecoder{}
+	c.udpDefragger.Reset()
 	c.udpSessionMutex.Lock()
 	c.udpSessionMap = make(map[uint32]chan *udpMessage)
 	c.fecEnc = fecEnc
@@ -202,35 +205,54 @@ func (c *Client) handleMessage(qc quic.Connection, fecDec *fecDecoder) {
 	}
 }
 
-func (c *Client) openStreamWithReconnect() (quic.Connection, quic.Stream, error) {
+type connSnapshot struct {
+	quicConn   quic.Connection
+	stream     quic.Stream
+	sessionMap map[uint32]chan *udpMessage
+	fecEnc     *fecEncoder
+	overhead   int
+}
+
+func (c *Client) snapshotLocked(stream quic.Stream) connSnapshot {
+	c.udpSessionMutex.RLock()
+	snap := connSnapshot{
+		quicConn:   c.quicConn,
+		stream:     &qStream{stream},
+		sessionMap: c.udpSessionMap,
+		fecEnc:     c.fecEnc,
+		overhead:   c.pktConnOverhead,
+	}
+	c.udpSessionMutex.RUnlock()
+	return snap
+}
+
+func (c *Client) openStreamWithReconnect() (connSnapshot, error) {
 	c.reconnectMutex.Lock()
 	defer c.reconnectMutex.Unlock()
 	if c.closed {
-		return nil, nil, ErrClosed
+		return connSnapshot{}, ErrClosed
 	}
 	if c.quicConn != nil {
 		stream, err := c.quicConn.OpenStream()
 		if err == nil {
-			// All good
-			return c.quicConn, &qStream{stream}, nil
+			return c.snapshotLocked(stream), nil
 		}
-		// Something is wrong
-		if nErr, ok := err.(net.Error); ok && nErr.Temporary() {
-			// Temporary error, just return
-			return nil, nil, err
+		var nErr net.Error
+		if errors.As(err, &nErr) && nErr.Temporary() {
+			return connSnapshot{}, err
 		}
 		if c.quicReconnectFunc != nil {
 			c.quicReconnectFunc(err)
 		}
 	}
-	// Permanent error, need to reconnect
 	if err := c.connect(); err != nil {
-		// Still error, oops
-		return nil, nil, err
+		return connSnapshot{}, err
 	}
-	// We are not going to try again even if it still fails the second time
 	stream, err := c.quicConn.OpenStream()
-	return c.quicConn, &qStream{stream}, err
+	if err != nil {
+		return connSnapshot{}, err
+	}
+	return c.snapshotLocked(stream), nil
 }
 
 func (c *Client) DialTCP(addr string) (net.Conn, error) {
@@ -238,10 +260,11 @@ func (c *Client) DialTCP(addr string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, stream, err := c.openStreamWithReconnect()
+	snap, err := c.openStreamWithReconnect()
 	if err != nil {
 		return nil, err
 	}
+	session, stream := snap.quicConn, snap.stream
 	// Send request
 	err = struc.Pack(stream, &clientRequest{
 		UDP:  false,
@@ -276,10 +299,11 @@ func (c *Client) DialTCP(addr string) (net.Conn, error) {
 }
 
 func (c *Client) DialUDP() (HyUDPConn, error) {
-	session, stream, err := c.openStreamWithReconnect()
+	snap, err := c.openStreamWithReconnect()
 	if err != nil {
 		return nil, err
 	}
+	session, stream := snap.quicConn, snap.stream
 	// Pick our own UDP session ID instead of waiting for the server to assign
 	// one. This is what enables 0-RTT UDP session establishment: the ID is
 	// known before the request is even sent, so the caller can push the first
@@ -299,14 +323,13 @@ func (c *Client) DialUDP() (HyUDPConn, error) {
 	}
 	// Create a session in the map, *before* returning to the caller, so that
 	// responses arriving early are not dropped.
-	c.udpSessionMutex.Lock()
+	// Use the snapshot captured atomically with stream open so a concurrent
+	// reconnect cannot mix a stream from an old QUIC conn with the new fecEnc.
+	sessionMap := snap.sessionMap
+	fecEnc := snap.fecEnc
+	overhead := snap.overhead
 	nCh := make(chan *udpMessage, 1024)
-	// Store the current session map for CloseFunc below
-	// to ensure that we are adding and removing sessions on the same map,
-	// as reconnecting will reassign the map
-	sessionMap := c.udpSessionMap
-	fecEnc := c.fecEnc
-	overhead := c.pktConnOverhead
+	c.udpSessionMutex.Lock()
 	sessionMap[sessionID] = nCh
 	c.udpSessionMutex.Unlock()
 

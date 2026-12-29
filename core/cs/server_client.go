@@ -43,8 +43,9 @@ type serverClient struct {
 
 	// Packets that arrived before their session existed, waiting to be
 	// replayed once handleUDP() registers it. See routeUDPMessage().
-	pendingUDPMutex sync.Mutex
-	pendingUDPMap   map[uint32]*pendingUDPBatch
+	pendingUDPMutex   sync.Mutex
+	pendingUDPMap     map[uint32]*pendingUDPBatch
+	pendingLastSweep  time.Time
 }
 
 func newServerClient(cc quic.Connection, tr *transport.ServerTransport, auth []byte, disableUDP bool, ACLEngine *acl.Engine,
@@ -120,7 +121,8 @@ func (c *serverClient) Run() error {
 const (
 	pendingUDPHoldDuration = 3 * time.Second
 	pendingUDPMaxPerSess   = 8
-	pendingUDPMaxSessions  = 1024
+	pendingUDPMaxSessions   = 1024
+	pendingUDPSweepInterval = 200 * time.Millisecond
 )
 
 type pendingUDPBatch struct {
@@ -139,11 +141,14 @@ func (c *serverClient) holdPendingUDPLocked(dfMsg *udpMessage) {
 		c.pendingUDPMap = make(map[uint32]*pendingUDPBatch)
 	}
 	now := time.Now()
-	// Opportunistic sweep of expired batches, so no timer is needed.
-	for id, b := range c.pendingUDPMap {
-		if now.Sub(b.at) > pendingUDPHoldDuration {
-			delete(c.pendingUDPMap, id)
+	// Opportunistic sweep on a throttled interval or when approaching capacity.
+	if len(c.pendingUDPMap) >= pendingUDPMaxSessions || now.Sub(c.pendingLastSweep) >= pendingUDPSweepInterval {
+		for id, b := range c.pendingUDPMap {
+			if now.Sub(b.at) > pendingUDPHoldDuration {
+				delete(c.pendingUDPMap, id)
+			}
 		}
+		c.pendingLastSweep = now
 	}
 	b := c.pendingUDPMap[dfMsg.SessionID]
 	if b == nil {

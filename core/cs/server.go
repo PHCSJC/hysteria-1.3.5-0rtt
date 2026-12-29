@@ -136,7 +136,7 @@ func (s *Server) handleControlStream(cc quic.Connection, stream quic.Stream) ([]
 	if err != nil {
 		return nil, false, err
 	}
-	// No negotiation: version 4 is the only accepted one. See the
+	// No negotiation: version 5 is the only accepted one. See the
 	// protocolVersion comment in protocol.go.
 	if vb[0] != protocolVersion {
 		return nil, false, fmt.Errorf("unsupported protocol version %d, expecting %d",

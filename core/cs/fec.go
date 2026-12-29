@@ -3,6 +3,7 @@ package cs
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"net"
 	"sync"
@@ -49,8 +50,9 @@ const (
 	fecFlushDelay      = 8 * time.Millisecond
 	fecSmallPktDupMax  = 300 // single-packet idle group <= 300B gets 1 parity (= duplicate)
 
-	fecMaxGroups = 128
-	fecGroupTTL  = 2 * time.Second
+	fecMaxGroups     = 512
+	fecGroupTTL      = 2 * time.Second
+	fecSweepInterval = 200 * time.Millisecond
 
 	// apernet/quic-go caps MaxDatagramFrameSize at 1200 bytes; 3 bytes are used
 	// by the DATAGRAM frame header (type + varint length).
@@ -96,6 +98,9 @@ func sendUDPMessage(enc *fecEncoder, msg udpMessage, overhead int) error {
 	}
 	msg.MsgID = uint16(rand.Intn(0xFFFF)) + 1 // msgID must be > 0 when fragCount > 1
 	fragMsgs := fragUDPMessage(msg, maxPayload)
+	if len(fragMsgs) == 0 {
+		return ErrMessageTooManyFragments
+	}
 	for _, fragMsg := range fragMsgs {
 		msgBuf.Reset()
 		_ = struc.Pack(&msgBuf, &fragMsg)
@@ -107,6 +112,8 @@ func sendUDPMessage(enc *fecEncoder, msg udpMessage, overhead int) error {
 }
 
 // --- GF(2^8) arithmetic (primitive polynomial 0x11D) ---
+
+var ErrMessageTooManyFragments = errors.New("udp message exceeds fragment limit")
 
 var (
 	gfExp      [512]byte
@@ -394,19 +401,23 @@ type fecGroup struct {
 }
 
 type fecDecoder struct {
-	mu     sync.Mutex
-	groups map[uint16]*fecGroup
+	mu        sync.Mutex
+	groups    map[uint16]*fecGroup
+	lastSweep time.Time
 }
 
 func (d *fecDecoder) getOrCreateLocked(groupID uint16, now time.Time) *fecGroup {
 	if d.groups == nil {
 		d.groups = make(map[uint16]*fecGroup)
 	}
-	// Sweep expired groups opportunistically.
-	for id, g := range d.groups {
-		if now.Sub(g.at) > fecGroupTTL {
-			delete(d.groups, id)
+	// Sweep expired groups on a throttled interval or when approaching capacity.
+	if len(d.groups) >= fecMaxGroups || now.Sub(d.lastSweep) >= fecSweepInterval {
+		for id, g := range d.groups {
+			if now.Sub(g.at) > fecGroupTTL {
+				delete(d.groups, id)
+			}
 		}
+		d.lastSweep = now
 	}
 	g, ok := d.groups[groupID]
 	if ok {
