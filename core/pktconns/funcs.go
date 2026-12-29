@@ -56,31 +56,25 @@ func NewClientUDPConnFunc(obfsPassword string, hopInterval time.Duration) Client
 }
 
 func NewClientWeChatConnFunc(obfsPassword string, hopInterval time.Duration) ClientPacketConnFunc {
-	if obfsPassword == "" {
-		return func(server string) (net.PacketConn, net.Addr, error) {
-			sAddr, err := net.ResolveUDPAddr("udp", server)
-			if err != nil {
-				return nil, nil, err
-			}
-			udpConn, err := net.ListenUDP("udp", nil)
-			if err != nil {
-				return nil, nil, err
-			}
-			return wechat.NewObfsWeChatUDPConn(udpConn, nil), sAddr, nil
+	return func(server string) (net.PacketConn, net.Addr, error) {
+		var ob obfs.Obfuscator
+		if obfsPassword != "" {
+			ob = obfs.NewXPlusObfuscator([]byte(obfsPassword))
 		}
-	} else {
-		return func(server string) (net.PacketConn, net.Addr, error) {
-			sAddr, err := net.ResolveUDPAddr("udp", server)
-			if err != nil {
-				return nil, nil, err
-			}
-			udpConn, err := net.ListenUDP("udp", nil)
-			if err != nil {
-				return nil, nil, err
-			}
-			ob := obfs.NewXPlusObfuscator([]byte(obfsPassword))
-			return wechat.NewObfsWeChatUDPConn(udpConn, ob), sAddr, nil
+		if isMultiPortAddr(server) {
+			return udp.NewWrappedUDPHopClientPacketConn(server, hopInterval, ob, func(uc *net.UDPConn) net.PacketConn {
+				return wechat.NewObfsWeChatUDPConn(uc, ob)
+			})
 		}
+		sAddr, err := net.ResolveUDPAddr("udp", server)
+		if err != nil {
+			return nil, nil, err
+		}
+		udpConn, err := net.ListenUDP("udp", nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return wechat.NewObfsWeChatUDPConn(udpConn, ob), sAddr, nil
 	}
 }
 
@@ -183,31 +177,25 @@ func NewServerFakeTCPConnFunc(obfsPassword string) ServerPacketConnFunc {
 
 
 func NewClientWzryConnFunc(obfsPassword string, hopInterval time.Duration) ClientPacketConnFunc {
-	if obfsPassword == "" {
-		return func(server string) (net.PacketConn, net.Addr, error) {
-			sAddr, err := net.ResolveUDPAddr("udp", server)
-			if err != nil {
-				return nil, nil, err
-			}
-			udpConn, err := net.ListenUDP("udp", nil)
-			if err != nil {
-				return nil, nil, err
-			}
-			return wzry.NewObfsWzryUDPConn(udpConn, nil, false), sAddr, nil
+	return func(server string) (net.PacketConn, net.Addr, error) {
+		var ob obfs.Obfuscator
+		if obfsPassword != "" {
+			ob = obfs.NewXPlusObfuscator([]byte(obfsPassword))
 		}
-	} else {
-		return func(server string) (net.PacketConn, net.Addr, error) {
-			sAddr, err := net.ResolveUDPAddr("udp", server)
-			if err != nil {
-				return nil, nil, err
-			}
-			udpConn, err := net.ListenUDP("udp", nil)
-			if err != nil {
-				return nil, nil, err
-			}
-			ob := obfs.NewXPlusObfuscator([]byte(obfsPassword))
-			return wzry.NewObfsWzryUDPConn(udpConn, ob, false), sAddr, nil
+		if isMultiPortAddr(server) {
+			return udp.NewWrappedUDPHopClientPacketConn(server, hopInterval, ob, func(uc *net.UDPConn) net.PacketConn {
+				return wzry.NewObfsWzryUDPConn(uc, ob, false)
+			})
 		}
+		sAddr, err := net.ResolveUDPAddr("udp", server)
+		if err != nil {
+			return nil, nil, err
+		}
+		udpConn, err := net.ListenUDP("udp", nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return wzry.NewObfsWzryUDPConn(udpConn, ob, false), sAddr, nil
 	}
 }
 

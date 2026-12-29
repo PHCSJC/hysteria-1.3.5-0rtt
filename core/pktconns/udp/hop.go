@@ -24,7 +24,8 @@ type ObfsUDPHopClientPacketConn struct {
 	serverAddrs []net.Addr
 	hopInterval time.Duration
 
-	obfs obfs.Obfuscator
+	obfs     obfs.Obfuscator
+	wrapConn func(*net.UDPConn) net.PacketConn
 
 	connMutex   sync.RWMutex
 	prevConn    net.PacketConn
@@ -58,6 +59,10 @@ type udpPacket struct {
 }
 
 func NewObfsUDPHopClientPacketConn(server string, hopInterval time.Duration, obfs obfs.Obfuscator) (*ObfsUDPHopClientPacketConn, net.Addr, error) {
+	return NewWrappedUDPHopClientPacketConn(server, hopInterval, obfs, nil)
+}
+
+func NewWrappedUDPHopClientPacketConn(server string, hopInterval time.Duration, obfs obfs.Obfuscator, wrapConn func(*net.UDPConn) net.PacketConn) (*ObfsUDPHopClientPacketConn, net.Addr, error) {
 	host, ports, err := parseAddr(server)
 	if err != nil {
 		return nil, nil, err
@@ -80,6 +85,7 @@ func NewObfsUDPHopClientPacketConn(server string, hopInterval time.Duration, obf
 		serverAddrs: serverAddrs,
 		hopInterval: hopInterval,
 		obfs:        obfs,
+		wrapConn:    wrapConn,
 		addrIndex:   rand.Intn(len(serverAddrs)),
 		recvQueue:   make(chan *udpPacket, packetQueueSize),
 		closeChan:   make(chan struct{}),
@@ -93,11 +99,7 @@ func NewObfsUDPHopClientPacketConn(server string, hopInterval time.Duration, obf
 	if err != nil {
 		return nil, nil, err
 	}
-	if obfs != nil {
-		conn.currentConn = NewObfsUDPConn(curConn, obfs)
-	} else {
-		conn.currentConn = curConn
-	}
+	conn.currentConn = conn.wrapUDPConn(curConn)
 	go conn.recvRoutine(conn.currentConn)
 	go conn.hopRoutine()
 	return conn, conn.serverAddr, nil
@@ -159,11 +161,7 @@ func (c *ObfsUDPHopClientPacketConn) hop() {
 		_ = c.prevConn.Close() // recvRoutine will exit on error
 	}
 	c.prevConn = c.currentConn
-	if c.obfs != nil {
-		c.currentConn = NewObfsUDPConn(newConn, c.obfs)
-	} else {
-		c.currentConn = newConn
-	}
+	c.currentConn = c.wrapUDPConn(newConn)
 	// Set buffer sizes if previously set
 	if c.readBufferSize > 0 {
 		_ = trySetPacketConnReadBuffer(c.currentConn, c.readBufferSize)
@@ -240,7 +238,23 @@ func (c *ObfsUDPHopClientPacketConn) Close() error {
 	return err
 }
 
+func (c *ObfsUDPHopClientPacketConn) wrapUDPConn(uc *net.UDPConn) net.PacketConn {
+	if c.wrapConn != nil {
+		return c.wrapConn(uc)
+	}
+	if c.obfs != nil {
+		return NewObfsUDPConn(uc, c.obfs)
+	}
+	return uc
+}
+
 func (c *ObfsUDPHopClientPacketConn) Overhead() int {
+	c.connMutex.RLock()
+	cur := c.currentConn
+	c.connMutex.RUnlock()
+	if oh, ok := cur.(interface{ Overhead() int }); ok {
+		return oh.Overhead()
+	}
 	if oh, ok := c.obfs.(interface{ Overhead() int }); ok {
 		return oh.Overhead()
 	}
